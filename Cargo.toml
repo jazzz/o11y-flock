@@ -10,11 +10,11 @@ version = "0.1.0"
 flock-proto = { path = "crates/flock-proto" }
 
 # libchat, pinned to a pushed rev. Bump all three together, and roost's to match.
-logos-chat = { git = "https://github.com/logos-messaging/libchat", rev = "df4305353d540a3cd7bdd3f8a96ea9b08250802e" }
-crypto = { git = "https://github.com/logos-messaging/libchat", rev = "df4305353d540a3cd7bdd3f8a96ea9b08250802e" }
+logos-chat = { git = "https://github.com/logos-messaging/libchat", rev = "20dd810a9b5b5478e3dd65398d442374fd6a6622" }
+crypto = { git = "https://github.com/logos-messaging/libchat", rev = "20dd810a9b5b5478e3dd65398d442374fd6a6622" }
 # Only for its `debug-data` feature, which `Client::debug_data` needs: the epoch
 # an owl reports. logos-chat re-exports this crate.
-logos-generic-chat = { git = "https://github.com/logos-messaging/libchat", rev = "df4305353d540a3cd7bdd3f8a96ea9b08250802e", features = ["debug-data"] }
+logos-generic-chat = { git = "https://github.com/logos-messaging/libchat", rev = "20dd810a9b5b5478e3dd65398d442374fd6a6622", features = ["debug-data"] }
 
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
