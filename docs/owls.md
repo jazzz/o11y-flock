@@ -63,7 +63,33 @@ Besides what it sends and receives and what it sees of its groups, an owl
 sends roost libchat's warnings and errors, and its own panics, as anomalies.
 
 Each sent and received message carries the ID libchat's SDS layer gave it,
-which is the same at every member.
+which is the same at every member. An owl also reports each step a message
+takes through SDS, under that ID. On the way in:
+
+- **received**: the message reached the group from logos-delivery. Every
+  copy counts, so a message fetched again from the store shows twice.
+- **ignored**: SDS took it without holding or releasing it: the owl's own
+  message coming back, a copy SDS already has, one from before the owl
+  joined, or one SDS refused.
+- **buffered**: SDS holds it until the messages it depends on arrive. The
+  report lists those that never arrived and those that are held too, each
+  with the payload to fetch it by. A dependency with none is never fetched.
+- **released**: SDS passed it on, with what it carries, such as a commit.
+- **lost**: SDS dropped it unreleased: it waited too long (10 minutes), or
+  the buffer filled.
+- **fetch failed**: asking the store for missing dependencies failed.
+
+Each received message is then ignored, released, or buffered and then
+released or lost. One buffered with neither yet is stuck.
+
+On the way out, for the owl's own messages:
+
+- **resent**: no member had acknowledged it yet, so SDS published it again.
+- **send failed**: SDS stopped resending it, with no member having
+  acknowledged it.
+
+So roost can tell a message that never reached an owl from one SDS ignored,
+held, released late or lost.
 
 ### In Docker
 

@@ -165,6 +165,112 @@ pub enum Report {
         #[serde(default)]
         error: Option<String>,
     },
+    /// A step a message took through libchat's SDS layer at this owl.
+    /// Together with `sent` and `received`, by `sds_id`, they tell a message
+    /// that never arrived from one SDS ignored, held, released late or lost,
+    /// and show the sender resending or giving up.
+    Sds {
+        group: String,
+        ts_ms: i64,
+        /// The message's ID, as in [`Report::Sent`]. `None` for
+        /// `fetch_failed`, which names payloads, not messages.
+        #[serde(default)]
+        sds_id: Option<String>,
+        #[serde(flatten)]
+        step: SdsStep,
+    },
+}
+
+/// What happened to a message in SDS, in a [`Report::Sds`]. Its fields sit
+/// next to the report's, with `stage` naming the step. Each `received` is
+/// followed by `ignored`, `released`, or `buffered` and then `released` or
+/// `lost`. A message buffered with neither yet is stuck.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "stage", rename_all = "snake_case")]
+pub enum SdsStep {
+    /// The message reached the group from delivery, before SDS ordered it.
+    /// Every copy is reported, so a duplicate, such as one fetched from the
+    /// store again, shows.
+    Received {
+        /// The signer the message names as its sender. Self-asserted.
+        #[serde(default)]
+        sender_hint: Option<String>,
+        /// The logos-delivery message hash, `0x` and hex, which a store
+        /// query takes.
+        #[serde(default)]
+        delivery_id: Option<String>,
+    },
+    /// SDS took the message without buffering or releasing it.
+    Ignored { reason: IgnoreReason },
+    /// SDS holds the message until the messages it depends on are released.
+    Buffered {
+        /// Dependencies that never arrived.
+        missing: Vec<SdsDependency>,
+        /// Dependencies that arrived and are held too.
+        buffered: Vec<SdsDependency>,
+    },
+    /// SDS released the message. It goes on to MLS, whatever MLS then does
+    /// with it.
+    Released {
+        /// What it carries: `application`, `proposal` or `commit`, an
+        /// `external` frame, or `undecodable`. libchat may name others.
+        frame: String,
+    },
+    /// SDS dropped a held message without releasing it.
+    Lost { reason: LossReason },
+    /// libchat asked the store for missing dependencies, and the request
+    /// failed. They are asked for again only when a message buffered later
+    /// names them: match `delivery_ids` with the `delivery_id` of earlier
+    /// `buffered` dependencies.
+    FetchFailed { delivery_ids: Vec<String> },
+    /// The owl published its own message again: no member had acknowledged
+    /// it yet.
+    Resent,
+    /// SDS stopped resending the owl's own message: no member acknowledged
+    /// it.
+    SendFailed,
+}
+
+/// A message a buffered message depends on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SdsDependency {
+    pub sds_id: String,
+    /// The payload to fetch it from the store by, as in
+    /// [`SdsStep::Received`]. `None` when the message depending on it gives
+    /// none, so it is never fetched.
+    #[serde(default)]
+    pub delivery_id: Option<String>,
+}
+
+/// Why SDS took a message without buffering or releasing it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IgnoreReason {
+    /// The owl sent it: its own message coming back.
+    Own,
+    /// SDS already holds it.
+    Duplicate,
+    /// It is from before the owl joined the group, so SDS keeps it as
+    /// history.
+    BeforeStart,
+    /// It names another group's channel.
+    WrongChannel,
+    /// Its content is over the size SDS takes.
+    TooLarge,
+    /// A reason libchat gives that this owl doesn't know.
+    Other,
+}
+
+/// Why SDS dropped a held message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LossReason {
+    /// Its dependencies didn't arrive in time: 10 minutes by default.
+    Expired,
+    /// It was the oldest held message when the buffer filled.
+    BufferFull,
+    /// A reason libchat gives that this owl doesn't know.
+    Other,
 }
 
 /// Where libchat says a member stands in a GroupV3 group, judged from the
@@ -213,6 +319,7 @@ impl Report {
             Self::Removed { .. } => "removed",
             Self::Anomaly { .. } => "anomaly",
             Self::ReAdd { .. } => "readd",
+            Self::Sds { .. } => "sds",
         }
     }
 }
@@ -418,6 +525,93 @@ mod tests {
         assert_eq!(r.kind(), "removed");
         let v = serde_json::to_value(Source::RemoveMember).unwrap();
         assert_eq!(v, Source::RemoveMember.as_str());
+    }
+
+    #[test]
+    fn an_sds_step_is_reported_flat_by_kind_and_stage() {
+        let dep = SdsDependency {
+            sds_id: "m1".into(),
+            delivery_id: Some("0x01".into()),
+        };
+        let steps = [
+            (
+                SdsStep::Received {
+                    sender_hint: Some("ab".into()),
+                    delivery_id: Some("0x01".into()),
+                },
+                "received",
+            ),
+            (
+                SdsStep::Ignored {
+                    reason: IgnoreReason::BeforeStart,
+                },
+                "ignored",
+            ),
+            (
+                SdsStep::Buffered {
+                    missing: vec![dep.clone()],
+                    buffered: vec![],
+                },
+                "buffered",
+            ),
+            (
+                SdsStep::Released {
+                    frame: "commit".into(),
+                },
+                "released",
+            ),
+            (
+                SdsStep::Lost {
+                    reason: LossReason::BufferFull,
+                },
+                "lost",
+            ),
+            (SdsStep::Resent, "resent"),
+            (SdsStep::SendFailed, "send_failed"),
+        ];
+        for (step, stage) in steps {
+            let r = Report::Sds {
+                group: "g".into(),
+                ts_ms: 1,
+                sds_id: Some("m2".into()),
+                step: step.clone(),
+            };
+            let v = serde_json::to_value(&r).unwrap();
+            assert_eq!(r.kind(), "sds");
+            assert_eq!(v["kind"], "sds");
+            assert_eq!(v["stage"], stage);
+            assert_eq!(v["sds_id"], "m2");
+            assert_eq!(v["group"], "g");
+            let back: Report = serde_json::from_value(v).unwrap();
+            assert!(matches!(back, Report::Sds { step: s, .. } if s == step));
+        }
+        let v = serde_json::to_value(Report::Sds {
+            group: "g".into(),
+            ts_ms: 1,
+            sds_id: Some("m2".into()),
+            step: SdsStep::Buffered {
+                missing: vec![dep],
+                buffered: vec![],
+            },
+        })
+        .unwrap();
+        assert_eq!(v["missing"][0]["sds_id"], "m1");
+        assert_eq!(v["missing"][0]["delivery_id"], "0x01");
+        let v = serde_json::to_value(Report::Sds {
+            group: "g".into(),
+            ts_ms: 1,
+            sds_id: None,
+            step: SdsStep::FetchFailed {
+                delivery_ids: vec!["0x01".into()],
+            },
+        })
+        .unwrap();
+        assert_eq!(v["stage"], "fetch_failed");
+        assert!(v["sds_id"].is_null());
+        assert_eq!(
+            serde_json::to_value(IgnoreReason::BeforeStart).unwrap(),
+            "before_start"
+        );
     }
 
     #[test]

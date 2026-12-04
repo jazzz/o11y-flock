@@ -15,8 +15,8 @@
 
 use std::collections::HashSet;
 
-use flock_proto::{GROUP_NAME, SyncState};
-use logos_chat::{GroupMetadata, LogosChatClient};
+use flock_proto::{GROUP_NAME, IgnoreReason, LossReason, SdsDependency, SdsStep, SyncState};
+use logos_chat::{DebugEvent, DeliveryMsgId, GroupMetadata, LogosChatClient};
 
 /// What roost shows as the group's type.
 pub const CONVO_TYPE: &str = "GroupV3";
@@ -163,6 +163,85 @@ impl Groups for LogosChatClient {
     }
 }
 
+/// The SDS ID a libchat debug event names, if it names one, and what it
+/// says happened to that message. `None` for an event this owl doesn't know.
+pub fn sds_step(event: DebugEvent) -> Option<(Option<String>, SdsStep)> {
+    use logos_chat::IgnoreReason as I;
+    use logos_chat::LossReason as L;
+    let (id, step) = match event {
+        DebugEvent::SdsReceived {
+            message_id,
+            sender_hint,
+            delivery_msg_id,
+        } => (
+            Some(message_id),
+            SdsStep::Received {
+                sender_hint: sender_hint.map(|key| key.to_string()),
+                delivery_id: delivery_msg_id.as_ref().map(delivery_id),
+            },
+        ),
+        DebugEvent::SdsIgnored { message_id, reason } => (
+            Some(message_id),
+            SdsStep::Ignored {
+                reason: match reason {
+                    I::Own => IgnoreReason::Own,
+                    I::Duplicate => IgnoreReason::Duplicate,
+                    I::BeforeStart => IgnoreReason::BeforeStart,
+                    I::WrongChannel => IgnoreReason::WrongChannel,
+                    I::TooLarge => IgnoreReason::TooLarge,
+                    _ => IgnoreReason::Other,
+                },
+            },
+        ),
+        DebugEvent::SdsBuffered {
+            message_id,
+            missing_dependencies,
+            buffered_dependencies,
+        } => (
+            Some(message_id),
+            SdsStep::Buffered {
+                missing: missing_dependencies.iter().map(dependency).collect(),
+                buffered: buffered_dependencies.iter().map(dependency).collect(),
+            },
+        ),
+        DebugEvent::SdsReleased { message_id, kind } => {
+            (Some(message_id), SdsStep::Released { frame: kind })
+        }
+        DebugEvent::SdsLost { message_id, reason } => (
+            Some(message_id),
+            SdsStep::Lost {
+                reason: match reason {
+                    L::Expired => LossReason::Expired,
+                    L::BufferFull => LossReason::BufferFull,
+                    _ => LossReason::Other,
+                },
+            },
+        ),
+        DebugEvent::SdsFetchFailed { delivery_msg_ids } => (
+            None,
+            SdsStep::FetchFailed {
+                delivery_ids: delivery_msg_ids.iter().map(delivery_id).collect(),
+            },
+        ),
+        DebugEvent::SdsResent { message_id } => (Some(message_id), SdsStep::Resent),
+        DebugEvent::SdsSendFailed { message_id } => (Some(message_id), SdsStep::SendFailed),
+        _ => return None,
+    };
+    Some((id, step))
+}
+
+/// A logos-delivery message hash as the node writes it: `0x` and hex.
+fn delivery_id(id: &DeliveryMsgId) -> String {
+    format!("0x{}", hex::encode(id.as_bytes()))
+}
+
+fn dependency(dep: &logos_chat::SdsDependency) -> SdsDependency {
+    SdsDependency {
+        sds_id: dep.message_id.clone(),
+        delivery_id: dep.delivery_msg_id.as_ref().map(delivery_id),
+    }
+}
+
 /// Where an owl is in the group's history, from the members it sees. Take
 /// both from one read of the member list: libchat's state moves underneath.
 pub fn fingerprint(members: &HashSet<String>) -> String {
@@ -188,6 +267,100 @@ mod tests {
             }),
             members: members.iter().map(|m| m.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn libchat_debug_events_become_sds_steps() {
+        let id = || Some("m".to_string());
+        let hash = || DeliveryMsgId::from(vec![0xab, 0x01]);
+        assert_eq!(
+            sds_step(DebugEvent::SdsReceived {
+                message_id: "m".into(),
+                sender_hint: None,
+                delivery_msg_id: Some(hash()),
+            }),
+            Some((
+                id(),
+                SdsStep::Received {
+                    sender_hint: None,
+                    delivery_id: Some("0xab01".into())
+                }
+            ))
+        );
+        assert_eq!(
+            sds_step(DebugEvent::SdsIgnored {
+                message_id: "m".into(),
+                reason: logos_chat::IgnoreReason::BeforeStart,
+            }),
+            Some((
+                id(),
+                SdsStep::Ignored {
+                    reason: IgnoreReason::BeforeStart
+                }
+            ))
+        );
+        let event = DebugEvent::SdsBuffered {
+            message_id: "m".into(),
+            missing_dependencies: vec![],
+            buffered_dependencies: vec![],
+        };
+        assert_eq!(
+            sds_step(event),
+            Some((
+                id(),
+                SdsStep::Buffered {
+                    missing: vec![],
+                    buffered: vec![]
+                }
+            ))
+        );
+        assert_eq!(
+            sds_step(DebugEvent::SdsReleased {
+                message_id: "m".into(),
+                kind: "commit".into(),
+            }),
+            Some((
+                id(),
+                SdsStep::Released {
+                    frame: "commit".into()
+                }
+            ))
+        );
+        assert_eq!(
+            sds_step(DebugEvent::SdsLost {
+                message_id: "m".into(),
+                reason: logos_chat::LossReason::Expired,
+            }),
+            Some((
+                id(),
+                SdsStep::Lost {
+                    reason: LossReason::Expired
+                }
+            ))
+        );
+        assert_eq!(
+            sds_step(DebugEvent::SdsFetchFailed {
+                delivery_msg_ids: vec![hash()],
+            }),
+            Some((
+                None,
+                SdsStep::FetchFailed {
+                    delivery_ids: vec!["0xab01".into()]
+                }
+            ))
+        );
+        assert_eq!(
+            sds_step(DebugEvent::SdsResent {
+                message_id: "m".into()
+            }),
+            Some((id(), SdsStep::Resent))
+        );
+        assert_eq!(
+            sds_step(DebugEvent::SdsSendFailed {
+                message_id: "m".into()
+            }),
+            Some((id(), SdsStep::SendFailed))
+        );
     }
 
     #[test]

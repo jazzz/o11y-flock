@@ -23,7 +23,7 @@ use rand::distr::{Alphanumeric, SampleString};
 use rand::seq::IteratorRandom;
 use tracing::{error, info, warn};
 
-use crate::group::{CONVO_TYPE, Groups, Reading, fingerprint};
+use crate::group::{CONVO_TYPE, Groups, Reading, fingerprint, sds_step};
 use crate::recorder::Recorder;
 use crate::roost::{Roost, Started};
 use crate::{Args, anomaly};
@@ -750,6 +750,16 @@ fn inbound(event: Event, own: &str, rec: &Recorder, clock: &Clock, notices: &mps
                 sds_id: Some(message_id),
             });
             let _ = notices.send(Notice::Received(group));
+        }
+        Event::Debug { convo_id, event } => {
+            if let Some((sds_id, step)) = sds_step(event) {
+                rec.record(Report::Sds {
+                    group: convo_id.to_string(),
+                    ts_ms: clock.now(),
+                    sds_id,
+                    step,
+                });
+            }
         }
         Event::InboundError { message } => rec.record(Report::Anomaly {
             ts_ms: clock.now(),
