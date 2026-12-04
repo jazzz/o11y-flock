@@ -29,6 +29,7 @@ The report is published on a public repo; this guide is internal. Everything abo
      - libchat's `sync` state just before
      - whether the member rejoined: a `commit` from its fingerprint onto the other branch's
    - **A re-add that went wrong is a finding.** For example: not asked while the epoch fingerprints show the member forked, an asked re-add that never rejoined it, or a re-add that split the group again.
+   - **"Re-add" means only the recovery:** `request_readd`, and the answerer's Remove + Add commit. A former member that another member adds with an ordinary add is *added again*, never "re-added".
 7. **Title:** `ForkReport: <the finding, stated generically>`, with no member names. For example, "ForkReport: a member finalized a commit by itself".
 8. **What not to include:**
    - **No Code map section.** Link code references inline, where they're discussed.
@@ -223,6 +224,7 @@ FROM positions WHERE group_id = '<group>' ORDER BY owl;
   - `add_signer` and `remove_signer` don't look at SDS holds, parked later-epoch messages or the sync state, so a member that is behind can commit.
   - Nothing at info or warn says a member is holding messages.
 - **Adds across branches don't take.** A member already holding the group rejects a Welcome from another branch with `a Welcome for a group we hold, and we did not ask to be re-added`, an `inbound` anomaly with no group. Pair it with the add by time, about a second after the adder finalizes. The branch's member list then names a member that isn't there.
+- **Before libchat `c7c0c1ba`, a removed member couldn't be added again.** It kept the group, inactive, and rejected the Welcome with the same `a Welcome for a group we hold, and we did not ask to be re-added` (before `7961f621`, openmls refused it as `GroupAlreadyExists`). The adder's member list then named a member that wasn't there. From `c7c0c1ba` on, a Welcome past the member's removal replaces the inactive group; one no later fails with `a Welcome no later than our removal from the group`. Check a member's `libchat_rev` before reading anything into a missing member.
 - **Member lists leave out members that fail auth.** An auth hiccup can make a list short or empty: the empty list is `00000000`. Owls from `b5e6cd9` on skip any list without themselves in it. Don't mistake a short list for a commit.
 - **The member-list fingerprint repeats** when removals bring a group back to an earlier member list. roost leaves out commits back to an older fingerprint.
 - **Delivery warnings** worth counting:
