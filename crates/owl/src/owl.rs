@@ -723,7 +723,9 @@ fn short(id: &str) -> &str {
 /// message ids.
 fn inbound(event: Event, own: &str, rec: &Recorder, clock: &Clock, notices: &mpsc::Sender<Notice>) {
     match event {
-        Event::ConversationStarted { convo_id, .. } => {
+        // A Welcome to a group this owl still holds, because it was removed
+        // from it or asked to be re-added, rejoins it rather than starting it.
+        Event::ConversationStarted { convo_id, .. } | Event::ConversationRejoined { convo_id } => {
             let _ = notices.send(Notice::Joined(convo_id.to_string()));
         }
         Event::ConversationMembersChanged { convo_id } => {
