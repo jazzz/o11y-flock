@@ -62,8 +62,9 @@ curl -fsSLo .env https://raw.githubusercontent.com/jazzz/o11y-flock/main/deploy/
 
 Open `.env`, fill in roost's address, the flock key and your name, and set
 how many owls to run. Then, in the same directory, run
-`docker compose up -d`. [How owls work](docs/owls.md#running-owls-with-docker-compose)
-lists the other commands.
+`docker compose up -d`. The owls then update themselves to each new build.
+[How owls work](docs/owls.md#running-owls-with-docker-compose) lists the
+other commands.
 
 ## Run ephemeral owls
 

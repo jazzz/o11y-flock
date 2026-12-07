@@ -190,13 +190,21 @@ docker compose stop      # stop them; `up -d` starts them again, with the same n
 owls that the next `up` starts get new names. roost holds each old name for
 a week.
 
-To update the owls to the newest build:
+The owls update themselves. The service `updater` pulls the owl image every
+5 minutes, and when a running owl is on an older image, it moves the owls to
+the new one. So within a few minutes of a new build, every machine's owls
+run it. The updated owls keep their names, and as many ephemeral owls keep
+running as before. `docker compose logs updater` shows each update.
+
+The updater uses Docker's socket, which lets it control every container on
+the machine. To update by hand instead, set `AUTO_UPDATE=0` in `.env` and
+run this for each new build:
 
 ```sh
 docker compose pull && docker compose up -d
 ```
 
-The updated owls keep their names.
+`UPDATE_EVERY` in `.env` sets how often the updater checks, in seconds.
 
 Ephemeral owls run in the service `owlet`:
 

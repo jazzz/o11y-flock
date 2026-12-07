@@ -28,8 +28,8 @@ x-settings: &settings
 name: flock-owls
 
 x-owl: &owl
-  # The newest owl, which CI builds for amd64 and arm64. Docker downloads it
-  # once and keeps that copy. To update the owls to the newest build, run:
+  # The newest owl, which CI builds for amd64 and arm64. The updater below
+  # moves the owls to each new build. Without it, run:
   #   docker compose pull && docker compose up -d
   image: ghcr.io/jazzz/flock-owl:latest
   restart: unless-stopped
@@ -53,3 +53,44 @@ services:
       # None unless started for a while:
       #   docker compose up -d --scale owlet=20 owlet
       replicas: ${OWLETS:-0}
+
+  # Moves the owls to each new build, so that every machine's owls run the
+  # same one. Every UPDATE_EVERY seconds it pulls the owl image. When a
+  # running owl is on an older image, it does what
+  #   docker compose pull && docker compose up -d
+  # does, except that it keeps however many ephemeral owls are running. The
+  # owls keep their names. It reads this directory, for compose.yaml and
+  # .env, and Docker's socket, which lets it control every container on this
+  # machine. AUTO_UPDATE=0 in .env leaves it out.
+  updater:
+    image: docker:cli
+    restart: unless-stopped
+    init: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/flock:ro
+    working_dir: /flock
+    environment:
+      UPDATE_EVERY: ${UPDATE_EVERY:-300}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        while :; do
+          img=$$(docker compose config --images owl)
+          if ! out=$$(docker compose pull --quiet owl 2>&1); then
+            echo "$$out"
+          else
+            latest=$$(docker image inspect --format '{{.Id}}' "$$img")
+            running=$$(docker compose ps --quiet owl owlet)
+            if [ -n "$$running" ] &&
+              docker inspect --format '{{.Image}}' $$running | grep -qvx "$$latest"; then
+              owlets=$$(docker compose ps --quiet owlet | wc -l)
+              echo "updating the owls to $$latest"
+              docker compose up --detach --no-deps --scale owlet=$$owlets owl owlet
+            fi
+          fi
+          sleep "$$UPDATE_EVERY"
+        done
+    deploy:
+      # AUTO_UPDATE in .env: 1 runs it, 0 doesn't.
+      replicas: ${AUTO_UPDATE:-1}
