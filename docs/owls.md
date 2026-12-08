@@ -1,8 +1,8 @@
 # How owls work
 
-To run an owl, see the [README](../README.md). This page explains how owls
+To run owls, see the [README](../README.md). This page explains how owls
 get their names and lists every setting. It also covers running owls with
-Docker Compose or without Docker, and building the owl.
+Docker Compose, with `docker run` or without Docker, and building the owl.
 
 ## Names
 
@@ -95,8 +95,9 @@ held, released late or lost.
 
 In Docker, the owl's working directory, `/var/lib/owl`, is a volume.
 
-- **`docker run -v owl-1:/var/lib/owl`**, as in the README, names the
-  volume. The volume stays when you delete the container, so the next
+- **`docker run -v owl-1:/var/lib/owl`**, as in
+  [Running an owl with `docker run`](#running-an-owl-with-docker-run), names
+  the volume. The volume stays when you delete the container, so the next
   `docker run` with the same volume gets the same instance ID and the same
   name.
 - **Docker Compose** gives each container an unnamed volume. The volume
@@ -223,6 +224,47 @@ The file names its Compose project `flock-owls`, the same on every machine.
 So a machine has one set of these owls, and every `docker compose` command
 that uses this file acts on that set, whichever directory it runs in.
 
+## Running an owl with `docker run`
+
+Without Compose, run each owl with `docker run`, with the three values
+filled in:
+
+```sh
+docker run -d --pull always --name owl-1 --restart unless-stopped -v owl-1:/var/lib/owl -e ROOST_URL=http://roost.example.org:30117 -e FLOCK_KEY=the-flock-key -e OWL_OPERATOR=your-name ghcr.io/jazzz/flock-owl:latest
+```
+
+The volume `owl-1` holds the owl's instance ID, so the owl keeps its name
+even if you delete the container and run the command again.
+
+```sh
+docker logs -f owl-1     # watch the owl's log
+docker stop owl-1        # stop it
+docker start owl-1       # start it again, with the same name
+```
+
+**This owl doesn't update itself.** To update it to the newest build, delete
+the container, then run the same `docker run` command again:
+
+```sh
+docker stop owl-1 && docker rm owl-1
+```
+
+`--pull always` in the command downloads the newest owl, and the new owl
+reads its instance ID from the volume `owl-1`.
+
+For more owls, run the command again with `owl-2` in place of `owl-1`, then
+`owl-3`, and so on. `owl-1` appears twice in the command, in `--name owl-1`
+and in `-v owl-1:/var/lib/owl`; change both. Every owl needs a volume of its
+own.
+
+An ephemeral owl takes no volume, and `OWL_EPHEMERAL=true`:
+
+```sh
+docker run -d --rm --pull always --name ephemeral-owl-1 -e ROOST_URL=http://roost.example.org:30117 -e FLOCK_KEY=the-flock-key -e OWL_OPERATOR=your-name -e OWL_EPHEMERAL=true ghcr.io/jazzz/flock-owl:latest
+```
+
+`docker stop ephemeral-owl-1` stops the ephemeral owl and deletes it.
+
 ## The owl image
 
 CI builds the image `ghcr.io/jazzz/flock-owl` for amd64 and arm64, in
@@ -241,11 +283,12 @@ compiles. Then it pushes the bump to main and runs owl-image.yml, which
 publishes a new `:latest`. A bump that doesn't compile waits on the branch
 `libchat-bump` for a fix to the owl, and main keeps the libchat it had.
 
-The README's commands and compose.owls.yml use `:latest`. Docker downloads
-an image once and keeps using that copy, so each machine runs the build it
-last downloaded, until someone runs the update commands. roost's dashboard
-shows which build each owl runs. To keep a machine on one build, use a sha
-tag in place of `latest`.
+compose.owls.yml and the `docker run` commands use `:latest`. Docker
+downloads an image once and keeps using that copy. With Compose, the
+updater downloads each new `:latest` within 5 minutes and moves the owls to
+it. An owl started with `docker run` keeps the build it downloaded until
+you update it. roost's dashboard shows which build each owl runs. To keep a
+machine on one build, use a sha tag in place of `latest`.
 
 ## Running owls without Docker
 
