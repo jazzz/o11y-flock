@@ -1,5 +1,7 @@
 # o11y-flock
 
+<p align="center"><img src="docs/images/owl.png" alt="An owl" width="200"></p>
+
 Flock is an observability and canary test platform for LogosChat group chats. It runs many chat clients, called
 **owls**. Each owl creates a group, adds other owls to groups and posts
 messages, without stopping. Every owl reports what it sends and receives to the
