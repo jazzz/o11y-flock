@@ -13,7 +13,7 @@ the owl.
 
 You need Docker with Compose. Docker Desktop includes Compose; on Linux,
 install Docker's `docker-compose-plugin` package. `docker compose version`
-shows whether you have it. The owls use about 1.8 GB of memory and 10% of
+shows whether you have it. Each owl uses about 350 MB of memory and 2% of
 one CPU core.
 
 > [!WARNING]
