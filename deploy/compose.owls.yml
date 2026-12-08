@@ -41,9 +41,10 @@ services:
   owl:
     <<: *owl
     deploy:
-      # 5: logos-delivery nodes drop connections from a sixth owl behind one
-      # public IP address, counting every machine behind it. With owls on
-      # another machine behind yours, set OWLS in .env to keep the total at 5.
+      # 5: λDelivery allows 5 nodes per public IP address, counting every
+      # machine behind it. If anything else behind yours runs a node (Basecamp,
+      # dev instances, owls on another machine), set OWLS in .env to keep the
+      # total at 5.
       replicas: ${OWLS:-5}
 
   owlet:

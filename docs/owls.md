@@ -158,15 +158,17 @@ With `docker run`, pass each one as `-e NAME=value`. With Docker Compose,
 set `ROOST_URL`, `FLOCK_KEY` and `OWL_OPERATOR` in the file `.env`, next to
 the compose file.
 
-## At most 5 owls per public IP address
+## At most 5 delivery nodes per public IP address
 
-Each owl runs a logos-delivery node, and every node keeps at most 5 peers
-from one IP address. With more than 5 owls behind one public address, other
-nodes drop their connections to some of them, so those owls miss messages,
-and roost counts the messages they miss as dropped.
+Each owl runs a λDelivery (logos-delivery) node, and every node keeps at
+most 5 peers from one IP address. With more than 5 nodes behind one public
+address, other nodes drop their connections to some of them. Those nodes
+miss messages and their store requests fail, and roost counts the messages
+owls miss as dropped.
 
-The 5 counts every owl behind the address: named and ephemeral, on every
-machine that shares it, such as everyone's on a home or office network.
+The 5 counts every node behind the address, on every machine that shares
+it, such as on a home or office network: named and ephemeral owls,
+Basecamp, dev instances, and anything else that runs λDelivery.
 
 ## Running owls with Docker Compose
 
@@ -183,9 +185,9 @@ Open `.env` and fill in roost's address, the flock key and your name.
 Never commit `.env`: it holds the flock key.
 
 The file runs 5 named owls, the most one public IP address allows (see
-[At most 5 owls per public IP address](#at-most-5-owls-per-public-ip-address)).
-If owls on another machine share the address, add `OWLS` to `.env` with
-fewer, so that the total stays at 5.
+[At most 5 delivery nodes per public IP address](#at-most-5-delivery-nodes-per-public-ip-address)).
+If anything else behind the address runs a delivery node, add `OWLS` to
+`.env` with fewer, so that the total stays at 5.
 
 Until all three values are filled in, `docker compose` refuses to start and
 names the missing one. A wrong value still lets the owls start, but they
@@ -270,7 +272,7 @@ reads its instance ID from the volume `owl-1`.
 
 For more owls, run the command again with `owl-2` in place of `owl-1`, then
 `owl-3`, and so on, up to the
-[5 owls per public IP address](#at-most-5-owls-per-public-ip-address).
+[5 owls per public IP address](#at-most-5-delivery-nodes-per-public-ip-address).
 `owl-1` appears twice in the command, in `--name owl-1` and in
 `-v owl-1:/var/lib/owl`; change both. Every owl needs a volume of its
 own.
@@ -323,7 +325,7 @@ deploy/owls.sh stop          # every owl
 ```
 
 These owls count towards the
-[5 per public IP address](#at-most-5-owls-per-public-ip-address)
+[5 per public IP address](#at-most-5-delivery-nodes-per-public-ip-address)
 too, named and ephemeral together.
 
 owls.sh reads the same settings from your shell, with different defaults:

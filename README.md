@@ -17,11 +17,14 @@ shows whether you have it. The owls use about 1.8 GB of memory and 10% of
 one CPU core.
 
 > [!WARNING]
-> **At most 5 owls per public IP address.** The compose file runs 5. Owls
-> on other machines behind the same address, such as on a home or office
-> network, count too: if there are any, set `OWLS` in `.env` so that the
-> total stays at 5. A sixth owl misses messages
-> ([why](docs/owls.md#at-most-5-owls-per-public-ip-address)).
+> **At most 5 delivery nodes per public IP address.** λDelivery has a hard
+> limit of 5 nodes per public IP address: with more, messages and store
+> requests are dropped. Each owl is one node, and so is anything else
+> running λDelivery behind the same address, such as Basecamp, dev instances
+> or other owls on a home or office network. The compose file runs 5 owls;
+> if anything else behind your address runs a node, set `OWLS` in `.env` so
+> that the total stays at 5
+> ([why](docs/owls.md#at-most-5-delivery-nodes-per-public-ip-address)).
 
 1. Make a directory for the owls, and download the compose file and the
    example settings into it:
