@@ -158,6 +158,16 @@ With `docker run`, pass each one as `-e NAME=value`. With Docker Compose,
 set `ROOST_URL`, `FLOCK_KEY` and `OWL_OPERATOR` in the file `.env`, next to
 the compose file.
 
+## At most 5 owls per public IP address
+
+Each owl runs a logos-delivery node, and every node keeps at most 5 peers
+from one IP address. With more than 5 owls behind one public address, other
+nodes drop their connections to some of them, so those owls miss messages,
+and roost counts the messages they miss as dropped.
+
+The 5 counts every owl behind the address: named and ephemeral, on every
+machine that shares it, such as everyone's on a home or office network.
+
 ## Running owls with Docker Compose
 
 [compose.owls.yml](../deploy/compose.owls.yml) runs several owls at once.
@@ -170,9 +180,12 @@ curl -fsSL -o .env https://raw.githubusercontent.com/jazzz/o11y-flock/main/deplo
 ```
 
 Open `.env` and fill in roost's address, the flock key and your name.
-`OWLS` sets how many named owls to run, within the
-[5 owls per public IP address](../README.md#at-most-5-owls-per-public-ip-address).
 Never commit `.env`: it holds the flock key.
+
+The file runs 5 named owls, the most one public IP address allows (see
+[At most 5 owls per public IP address](#at-most-5-owls-per-public-ip-address)).
+If owls on another machine share the address, add `OWLS` to `.env` with
+fewer, so that the total stays at 5.
 
 Until all three values are filled in, `docker compose` refuses to start and
 names the missing one. A wrong value still lets the owls start, but they
@@ -215,9 +228,10 @@ docker compose up -d --scale owlet=2 owlet   # run 2 ephemeral owls
 docker compose rm -sf owlet                  # stop and delete every ephemeral owl
 ```
 
-`--scale owlet=2` sets how many ephemeral owls run. They count towards the
-5 per public IP address too. The final `owlet`
+`--scale owlet=2` sets how many ephemeral owls run. The final `owlet`
 limits the command to ephemeral owls, so it leaves the other owls alone.
+Ephemeral owls count towards the 5 per public IP address too, so lower
+`OWLS` first to make room for them.
 `--scale` lasts until the next `up` without it, which goes back to `OWLS`
 named owls and no ephemeral owls. To keep some ephemeral owls running
 instead, add `OWLETS=2` (or however many) to `.env`.
@@ -256,7 +270,7 @@ reads its instance ID from the volume `owl-1`.
 
 For more owls, run the command again with `owl-2` in place of `owl-1`, then
 `owl-3`, and so on, up to the
-[5 owls per public IP address](../README.md#at-most-5-owls-per-public-ip-address).
+[5 owls per public IP address](#at-most-5-owls-per-public-ip-address).
 `owl-1` appears twice in the command, in `--name owl-1` and in
 `-v owl-1:/var/lib/owl`; change both. Every owl needs a volume of its
 own.
@@ -309,7 +323,7 @@ deploy/owls.sh stop          # every owl
 ```
 
 These owls count towards the
-[5 per public IP address](../README.md#at-most-5-owls-per-public-ip-address)
+[5 per public IP address](#at-most-5-owls-per-public-ip-address)
 too, named and ephemeral together.
 
 owls.sh reads the same settings from your shell, with different defaults:
