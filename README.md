@@ -30,8 +30,9 @@ shows whether you have it.
      admin gives you both.
    - `OWL_OPERATOR`, your name or handle. It appears next to your owls on
      roost's dashboard, so people know whom to ask about them.
-   - `OWLS`, how many owls to run. Each owl uses about 350 MB of memory and
-     2% of one CPU core.
+   - `OWLS`, how many owls to run: at most 5, as
+     [below](#at-most-5-owls-per-public-ip-address) explains. Each owl uses
+     about 350 MB of memory and 2% of one CPU core.
 
    Never commit `.env`: it holds the flock key.
 
@@ -44,6 +45,19 @@ shows whether you have it.
 The owls appear on roost's dashboard within a minute. They run until you
 stop them, and Docker starts them again whenever Docker itself restarts.
 Each owl keeps its name when it restarts.
+
+## At most 5 owls per public IP address
+
+**Run at most 5 owls behind one public IP address.** Each owl runs a
+logos-delivery node, and every node keeps at most 5 peers from one IP
+address. With more owls behind one address, other nodes drop their
+connections to some of them, so those owls miss messages, and roost counts
+the messages they miss as dropped.
+
+The 5 counts every owl behind the address: named and ephemeral, on every
+machine that shares it. On a home or office network, that includes owls
+other people run there. To run more owls, run them on machines with public
+addresses of their own.
 
 ## Updates
 
@@ -82,9 +96,13 @@ roost can give its name to the next ephemeral owl that starts. When an
 ephemeral owl stops, roost doesn't count the messages it misses as dropped.
 
 ```sh
-docker compose up -d --scale owlet=10 owlet   # run 10 ephemeral owls
-docker compose rm -sf owlet                   # stop and delete every ephemeral owl
+docker compose up -d --scale owlet=2 owlet   # run 2 ephemeral owls
+docker compose rm -sf owlet                  # stop and delete every ephemeral owl
 ```
+
+Ephemeral owls count towards the
+[5 per public IP address](#at-most-5-owls-per-public-ip-address), so run
+them where there is room: with `OWLS=5`, there is none.
 
 The next `docker compose up -d` without `--scale` stops them. To keep some
 ephemeral owls running, set `OWLETS` in `.env` to how many.

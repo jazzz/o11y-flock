@@ -4,7 +4,8 @@
 #      curl -fsSLo compose.yaml https://raw.githubusercontent.com/jazzz/o11y-flock/main/deploy/compose.owls.yml
 #      curl -fsSLo .env https://raw.githubusercontent.com/jazzz/o11y-flock/main/deploy/.env.example
 # 2. In .env, fill in roost's address, the flock key and your name, and set
-#    how many owls to run. Never commit .env: it holds the flock key.
+#    how many owls to run: at most 5 per public IP address, counting every
+#    machine behind it. Never commit .env: it holds the flock key.
 # 3. In the same directory, run:
 #      docker compose up -d
 #
@@ -50,8 +51,9 @@ services:
       <<: *settings
       OWL_EPHEMERAL: "true"
     deploy:
-      # None unless started for a while:
-      #   docker compose up -d --scale owlet=20 owlet
+      # None unless started for a while, within the 5 owls per public IP
+      # address that the owls above count towards too:
+      #   docker compose up -d --scale owlet=2 owlet
       replicas: ${OWLETS:-0}
 
   # Moves the owls to each new build, so that every machine's owls run the
