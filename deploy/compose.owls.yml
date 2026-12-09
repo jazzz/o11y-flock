@@ -28,10 +28,11 @@ x-settings: &settings
 name: flock-owls
 
 x-owl: &owl
-  # The newest owl, which CI builds for amd64 and arm64. The updater below
-  # moves the owls to each new build. Without it, run:
+  # The flock's build, which CI builds for amd64 and arm64 and roost's admin
+  # picks. The updater below moves the owls to a new one when the admin
+  # presses Update on roost's dashboard. Without the updater, run:
   #   docker compose pull && docker compose up -d
-  image: ghcr.io/jazzz/flock-owl:latest
+  image: ghcr.io/jazzz/flock-owl:flock
   restart: unless-stopped
   # Time to stop sending and flush its reports.
   stop_grace_period: 30s
@@ -56,14 +57,16 @@ services:
       # None: the 5 owls above already fill the 5 per public IP address.
       replicas: ${OWLETS:-0}
 
-  # Moves the owls to each new build, so that every machine's owls run the
-  # same one. Every UPDATE_EVERY seconds it pulls the owl image. When a
-  # running owl is on an older image, it does what
-  #   docker compose pull && docker compose up -d
-  # does, except that it keeps however many ephemeral owls are running. The
-  # owls keep their names. It reads this directory, for compose.yaml and
-  # .env, and Docker's socket, which lets it control every container on this
-  # machine. AUTO_UPDATE=0 in .env leaves it out.
+  # Moves the owls to the build roost names, so that every machine's owls run
+  # the same one. Owls never update by themselves: roost names a new build
+  # only when its admin presses Update on roost's dashboard. Every
+  # UPDATE_EVERY seconds the updater asks roost which build to run. When a
+  # running owl is on another one, it pulls that build and replaces the
+  # owls. They keep their names, and it keeps however many ephemeral owls are
+  # running. It runs only flock's owl image, and leaves the owls alone while
+  # roost names no build or can't be reached. It reads this directory, for
+  # compose.yaml and .env, and Docker's socket, which lets it control every
+  # container on this machine. ROOST_UPDATES=0 in .env leaves it out.
   updater:
     image: docker:cli
     restart: unless-stopped
@@ -73,26 +76,44 @@ services:
       - .:/flock:ro
     working_dir: /flock
     environment:
-      UPDATE_EVERY: ${UPDATE_EVERY:-300}
+      <<: *settings
+      UPDATE_EVERY: ${UPDATE_EVERY:-60}
     entrypoint: ["sh", "-c"]
     command:
       - |
-        while :; do
-          img=$$(docker compose config --images owl)
-          if ! out=$$(docker compose pull --quiet owl 2>&1); then
-            echo "$$out"
-          else
-            latest=$$(docker image inspect --format '{{.Id}}' "$$img")
-            running=$$(docker compose ps --quiet owl owlet)
-            if [ -n "$$running" ] &&
-              docker inspect --format '{{.Image}}' $$running | grep -qvx "$$latest"; then
-              owlets=$$(docker compose ps --quiet owlet | wc -l)
-              echo "updating the owls to $$latest"
-              docker compose up --detach --no-deps --scale owlet=$$owlets owl owlet
-            fi
+        # Logs a message only when it differs from the last one.
+        say() { [ "$$1" = "$$said" ] || echo "$$1"; said=$$1; }
+        check() {
+          if ! build=$$(wget -qO- --header "Authorization: Bearer $$FLOCK_KEY" "$${ROOST_URL%/}/build" 2>&1); then
+            say "can't ask roost which build to run: $$build"; return
           fi
+          if [ -z "$$build" ]; then
+            say "roost names no build yet"; return
+          fi
+          if ! echo "$$build" | grep -qxE 'ghcr\.io/jazzz/flock-owl@sha256:[0-9a-f]{64}'; then
+            say "roost named $$build, which isn't flock's owl image: ignoring it"; return
+          fi
+          if ! docker image inspect "$$build" >/dev/null 2>&1; then
+            out=$$(docker pull --quiet "$$build" 2>&1) || { say "$$out"; return; }
+          fi
+          # Points the compose file's image at the build, so that a later
+          # `docker compose up` starts it too.
+          docker tag "$$build" "$$(docker compose config --images owl)"
+          want=$$(docker image inspect --format '{{.Id}}' "$$build")
+          running=$$(docker compose ps --quiet owl owlet)
+          [ -n "$$running" ] || return
+          if docker inspect --format '{{.Image}}' $$running | grep -qvx "$$want"; then
+            owlets=$$(docker compose ps --quiet owlet | wc -l)
+            say "updating the owls to $$build"
+            docker compose up --detach --no-deps --scale owlet=$$owlets owl owlet
+          else
+            say "the owls run $$build"
+          fi
+        }
+        while :; do
+          check
           sleep "$$UPDATE_EVERY"
         done
     deploy:
-      # AUTO_UPDATE in .env: 1 runs it, 0 doesn't.
-      replicas: ${AUTO_UPDATE:-1}
+      # ROOST_UPDATES in .env: 1 runs it, 0 doesn't.
+      replicas: ${ROOST_UPDATES:-1}

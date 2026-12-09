@@ -207,21 +207,28 @@ docker compose stop      # stop them; `up -d` starts them again, with the same n
 owls that the next `up` starts get new names. roost holds each old name for
 a week.
 
-The owls update themselves. The service `updater` pulls the owl image every
-5 minutes, and when a running owl is on an older image, it moves the owls to
-the new one. So within a few minutes of a new build, every machine's owls
-run it. The updated owls keep their names, and as many ephemeral owls keep
-running as before. `docker compose logs updater` shows each update.
+The owls move to a new build only when roost's admin presses **Update** on
+roost's dashboard (see [The owl image](#the-owl-image)). The service
+`updater` asks roost every minute which build to run. When a running owl is
+on another one, the updater pulls that build and moves the owls to it. The
+updated owls keep their names, and as many ephemeral owls keep running as
+before. `docker compose logs updater` shows each update. While roost names
+no build, or can't be reached, the updater leaves the owls alone. It runs no
+image but flock's owl image, whatever roost names.
+
+An update restarts every owl it moves. An owl keeps its groups only in
+memory, so the update ends them.
 
 The updater uses Docker's socket, which lets it control every container on
-the machine. To update by hand instead, set `AUTO_UPDATE=0` in `.env` and
-run this for each new build:
+the machine. To update by hand instead, set `ROOST_UPDATES=0` in `.env`,
+and when roost's admin moves the flock to a new build, run:
 
 ```sh
 docker compose pull && docker compose up -d
 ```
 
-`UPDATE_EVERY` in `.env` sets how often the updater checks, in seconds.
+`UPDATE_EVERY` in `.env` sets how often the updater asks roost, in seconds.
+The default is 60.
 
 Ephemeral owls run in the service `owlet`:
 
@@ -248,7 +255,7 @@ Without Compose, run each owl with `docker run`, with the three values
 filled in:
 
 ```sh
-docker run -d --pull always --name owl-1 --restart unless-stopped -v owl-1:/var/lib/owl -e ROOST_URL=http://roost.example.org:30117 -e FLOCK_KEY=the-flock-key -e OWL_OPERATOR=your-name ghcr.io/jazzz/flock-owl:latest
+docker run -d --pull always --name owl-1 --restart unless-stopped -v owl-1:/var/lib/owl -e ROOST_URL=http://roost.example.org:30117 -e FLOCK_KEY=the-flock-key -e OWL_OPERATOR=your-name ghcr.io/jazzz/flock-owl:flock
 ```
 
 The volume `owl-1` holds the owl's instance ID, so the owl keeps its name
@@ -260,14 +267,15 @@ docker stop owl-1        # stop it
 docker start owl-1       # start it again, with the same name
 ```
 
-**This owl doesn't update itself.** To update it to the newest build, delete
-the container, then run the same `docker run` command again:
+**This owl doesn't update itself.** When roost's admin moves the flock to a
+new build, delete the container, then run the same `docker run` command
+again:
 
 ```sh
 docker stop owl-1 && docker rm owl-1
 ```
 
-`--pull always` in the command downloads the newest owl, and the new owl
+`--pull always` in the command downloads the flock's build, and the new owl
 reads its instance ID from the volume `owl-1`.
 
 For more owls, run the command again with `owl-2` in place of `owl-1`, then
@@ -280,7 +288,7 @@ own.
 An ephemeral owl takes no volume, and `OWL_EPHEMERAL=true`:
 
 ```sh
-docker run -d --rm --pull always --name ephemeral-owl-1 -e ROOST_URL=http://roost.example.org:30117 -e FLOCK_KEY=the-flock-key -e OWL_OPERATOR=your-name -e OWL_EPHEMERAL=true ghcr.io/jazzz/flock-owl:latest
+docker run -d --rm --pull always --name ephemeral-owl-1 -e ROOST_URL=http://roost.example.org:30117 -e FLOCK_KEY=the-flock-key -e OWL_OPERATOR=your-name -e OWL_EPHEMERAL=true ghcr.io/jazzz/flock-owl:flock
 ```
 
 `docker stop ephemeral-owl-1` stops the ephemeral owl and deletes it.
@@ -295,6 +303,7 @@ CI builds the image `ghcr.io/jazzz/flock-owl` for amd64 and arm64, in
 | `:latest` | main, whenever the crates, `Cargo.lock` or `docker/` change |
 | `:sha-<12 hex>` | the same commits, and every release. This matches the `OWL_REV` that each owl reports to roost. |
 | `:1.2.3`, `:1.2` | the git tag `v1.2.3` |
+| `:flock` | nothing: it points at a build CI already made, the one roost's admin picks for the flock |
 
 Owls follow libchat's main. Every hour,
 [libchat-bump.yml](../.github/workflows/libchat-bump.yml) checks it. If it
@@ -303,12 +312,21 @@ compiles. Then it pushes the bump to main and runs owl-image.yml, which
 publishes a new `:latest`. A bump that doesn't compile waits on the branch
 `libchat-bump` for a fix to the owl, and main keeps the libchat it had.
 
-compose.owls.yml and the `docker run` commands use `:latest`. Docker
-downloads an image once and keeps using that copy. With Compose, the
-updater downloads each new `:latest` within 5 minutes and moves the owls to
-it. An owl started with `docker run` keeps the build it downloaded until
-you update it. roost's dashboard shows which build each owl runs. To keep a
-machine on one build, use a sha tag in place of `latest`.
+compose.owls.yml and the `docker run` commands use `:flock`, so a new
+`:latest` moves no owl. roost's admin moves the flock to a new build in two
+steps:
+
+1. Point `:flock` at the build: Actions → flock tag → Run workflow
+   ([flock-tag.yml](../.github/workflows/flock-tag.yml)), with the build's
+   commit, such as `4b491bd8724b`. This moves no owl yet.
+2. Press **Update** on roost's dashboard. roost reads which build `:flock`
+   points at, and each machine's updater moves its owls to it within about
+   a minute.
+
+To roll back, do the same with the older build. Owls started with
+`docker run`, without Docker, or with `ROOST_UPDATES=0` keep the build they
+have until you update them. roost's dashboard shows which build each owl
+runs.
 
 ## Running owls without Docker
 
@@ -343,6 +361,7 @@ docker/              owl.Dockerfile
 deploy/              compose.owls.yml (owls in Docker), owls.sh (without Docker)
 .github/workflows/   owl-image.yml: publishes the owl image
                      libchat-bump.yml: moves the owl to libchat's main
+                     flock-tag.yml: points :flock at a build
 ```
 
 The owl links liblogosdelivery from libchat's Nix flake. Point the build at

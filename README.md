@@ -58,10 +58,11 @@ Each owl keeps its name when it restarts.
 
 ## Updates
 
-The owls update themselves. The service `updater` checks for a new build
-every 5 minutes and moves the owls to it, so that every machine's owls run
-the same build. Owls on different builds may be unable to read each other's
-messages. The updated owls keep their names.
+The owls move to a new build only when roost's admin presses **Update** on
+roost's dashboard, so that every machine's owls run the same build. Owls on
+different builds may be unable to read each other's messages. The service
+`updater` asks roost every minute which build to run and moves the owls to
+it. The updated owls keep their names.
 
 The updater uses Docker's socket, which lets it control every container on
 the machine. To update by hand instead, see
@@ -85,6 +86,6 @@ for a week.
 ## Without Docker Compose
 
 [How owls work](docs/owls.md) also covers running an owl with `docker run`,
-and running owls without Docker. Those owls don't update themselves: update
-them to each new build yourself, or they may stop being able to talk to the
-rest of the flock.
+and running owls without Docker. Those owls don't update themselves: when
+roost's admin moves the flock to a new build, update them yourself, or they
+may stop being able to talk to the rest of the flock.
