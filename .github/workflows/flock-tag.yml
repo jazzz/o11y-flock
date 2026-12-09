@@ -1,0 +1,59 @@
+# Points ghcr.io/<owner>/flock-owl:flock at a build that CI already made.
+#
+# :flock names the build the flock runs next. Moving it moves no owl: roost
+# shows the build it points at, and roost's Update button moves the owls on
+# every machine that runs the Compose updater (deploy/compose.owls.yml).
+#
+# Actions → flock tag → Run workflow, with the build's commit: the 12 hex of
+# its :sha-<12 hex> tag, which is the owl rev on roost's dashboard. To roll
+# back, run it again with the older build, then press Update.
+name: flock tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "The build's commit, e.g. 4b491bd8724b (12 or more hex)"
+        required: true
+        type: string
+
+# Two runs at once would race for the tag: the later one waits.
+concurrency:
+  group: flock-tag
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/flock-owl
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    steps:
+      - name: Check the commit
+        env:
+          BUILD: ${{ inputs.build }}
+        run: |
+          if [[ ! "$BUILD" =~ ^[0-9a-f]{12,40}$ ]]; then
+            echo "::error::give the build's commit as 12 to 40 hex, e.g. 4b491bd8724b"
+            exit 1
+          fi
+          echo "BUILD=${BUILD:0:12}" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Fails if CI never built that commit.
+      - name: Move :flock
+        run: docker buildx imagetools create --tag "$IMAGE:flock" "$IMAGE:sha-$BUILD"
+
+      - name: Inspect
+        run: docker buildx imagetools inspect "$IMAGE:flock"
