@@ -207,6 +207,12 @@ docker compose stop      # stop them; `up -d` starts them again, with the same n
 owls that the next `up` starts get new names. roost holds each old name for
 a week.
 
+**Moving owls you already run to this file replaces every owl container.**
+Compose stops each owl, which takes up to 30 seconds, and starts it again
+from the new file. Let `docker compose up -d` finish. Stopped partway, it
+can leave owls stopped, missing, or in a container with a temporary name
+such as `6d1559edcd4b_flock-owls-owl-3`.
+
 The owls move to a new build only when roost's admin presses **Update** on
 roost's dashboard (see [The owl image](#the-owl-image)). The service
 `updater` asks roost every minute which build to run. When a running owl is
@@ -214,7 +220,9 @@ on another one, the updater pulls that build and moves the owls to it. The
 updated owls keep their names, and as many ephemeral owls keep running as
 before. `docker compose logs updater` shows each update. While roost names
 no build, or can't be reached, the updater leaves the owls alone. It runs no
-image but flock's owl image, whatever roost names.
+image but flock's owl image, whatever roost names. It acts on the project
+and files that Compose started it with, so `-p`, `COMPOSE_PROJECT_NAME`,
+`-f` and Unraid's Compose Manager all work. Its first log line names them.
 
 An update restarts every owl it moves. An owl keeps its groups only in
 memory, so the update ends them.

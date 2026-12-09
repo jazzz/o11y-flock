@@ -78,9 +78,25 @@ services:
     environment:
       <<: *settings
       UPDATE_EVERY: ${UPDATE_EVERY:-60}
+      # The counts the owls were started with, whichever env file held them.
+      OWLS: ${OWLS:-5}
+      OWLETS: ${OWLETS:-0}
     entrypoint: ["sh", "-c"]
     command:
       - |
+        # Acts on the project and files that Compose started the updater
+        # with. `-p`, COMPOSE_PROJECT_NAME or `-f` can make them differ from
+        # this file's: Unraid's Compose Manager, for one, names the project
+        # after the stack. The updater's hostname is its container ID.
+        label() { docker inspect --format "{{index .Config.Labels \"com.docker.compose.$$1\"}}" "$$HOSTNAME"; }
+        COMPOSE_PROJECT_NAME=$$(label project)
+        COMPOSE_FILE=
+        for f in $$(label project.config_files | tr ',' ' '); do
+          COMPOSE_FILE="$${COMPOSE_FILE:+$$COMPOSE_FILE:}/flock/$${f##*/}"
+        done
+        if [ -n "$$COMPOSE_PROJECT_NAME" ]; then export COMPOSE_PROJECT_NAME; else unset COMPOSE_PROJECT_NAME; fi
+        if [ -n "$$COMPOSE_FILE" ]; then export COMPOSE_FILE; else unset COMPOSE_FILE; fi
+        echo "looking after the owls of project $${COMPOSE_PROJECT_NAME:-?}, in $${COMPOSE_FILE:-?}"
         # Logs a message only when it differs from the last one.
         say() { [ "$$1" = "$$said" ] || echo "$$1"; said=$$1; }
         check() {
