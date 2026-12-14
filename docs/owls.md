@@ -116,6 +116,14 @@ memory.
 
 To stop an owl for good, send it SIGTERM.
 
+## When roost loses a run
+
+roost gives each run a token, and the owl sends it with every request. If
+roost no longer has the run, for instance because its database started
+over, it refuses everything the owl sends. Within about 5 seconds the owl
+shuts down its chat client and starts a new run, which gets a name and a
+token again. As with any restart, the owl's groups end.
+
 ## Fork recovery
 
 roost can order an owl to ask a group to re-add it, when the owl has forked

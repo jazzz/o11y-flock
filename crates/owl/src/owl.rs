@@ -25,7 +25,7 @@ use tracing::{error, info, warn};
 
 use crate::group::{CONVO_TYPE, Groups, Reading, fingerprint, sds_step};
 use crate::recorder::Recorder;
-use crate::roost::{Roost, Started};
+use crate::roost::{ControlError, Roost, Started};
 use crate::{Args, anomaly};
 
 /// How often an owl rolls the dice on adding members.
@@ -774,11 +774,11 @@ fn inbound(event: Event, own: &str, rec: &Recorder, clock: &Clock, notices: &mps
     }
 }
 
-/// Sets `restart` and `stop` once roost pauses this owl or has given its
-/// identity to another instance, which ends the run as SIGTERM does, and
-/// passes roost's re-add orders to the main loop. Asking keeps this
-/// instance's claim on the identity alive. Runs until `stop` is set either
-/// way.
+/// Sets `restart` and `stop` once roost pauses this owl, has given its
+/// identity to another instance, or no longer knows this run, which ends the
+/// run as SIGTERM does, and passes roost's re-add orders to the main loop.
+/// Asking keeps this instance's claim on the identity alive. Runs until
+/// `stop` is set either way.
 fn watch_control(
     roost: Roost,
     stop: Arc<AtomicBool>,
@@ -807,13 +807,21 @@ fn watch_control(
                             stop.store(true, Ordering::Relaxed);
                         }
                     }
+                    // roost refuses everything this run sends from now on,
+                    // so the owl would carry on unseen: a new run gets an
+                    // identity and a token again.
+                    Err(ControlError::UnknownRun) => {
+                        warn!("roost doesn't know this run: shutting the client down");
+                        restart.store(true, Ordering::Relaxed);
+                        stop.store(true, Ordering::Relaxed);
+                    }
                     // Once per outage: the uploader already reports roost
                     // being unreachable.
-                    Err(e) if !failing => {
+                    Err(ControlError::Failed(e)) if !failing => {
                         failing = true;
                         warn!("control: {e}");
                     }
-                    Err(_) => {}
+                    Err(ControlError::Failed(_)) => {}
                 }
             }
         })?;
